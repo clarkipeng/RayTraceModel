@@ -1,18 +1,20 @@
 #!/bin/sh
-# desk/clip.sh [accum|bounces|all] [workdir]: the Raytracer hover clip for clarkipeng.github.io, from scratch.
+# desk/clip.sh [sweep|accum|bounces|all] [workdir]: the Raytracer hover clip for clarkipeng.github.io, from scratch.
 #
 # One camera on the backpack between the two mirrors, four stages; every stage keeps what it finished, so rerun to resume:
 #   stills  2400x1600, 256 spp, at 2, 3, 5 and 9 max bounces           (bounces cut only)
 #   accum   1200x800 converging from 1 to 256 spp, one frame per line of checkpoints.txt
 #   orbit   46 frames swinging the camera 0 -> -45 degrees, 2400x1600 at 64 spp, rendered 4 frames per job
 #   encode  accum (or the bounce stills) -> the orbit out and back -> 250 ms dissolve to the first frame (seamless loop)
+#   sweep   180 frames, 1200x800, swinging 0 -> -45 -> 0 degrees while samples grow from 1 to 256 per frame, so the
+#           image clears as the camera moves; 250 ms dissolve back to the first frame
 #
-# accum.mp4 is the site clip; bounces.mp4 is the alternate. Output: 1200x800, 30 fps, H.264 High, BT.709, no audio.
+# sweep.mp4 is the site clip; accum.mp4 and bounces.mp4 are alternates. Output: 1200x800, 30 fps, H.264 High, BT.709, no audio.
 # Each render runs through ~/.agentworld/bin/heavy when it exists, so it queues behind other heavy jobs on the machine.
 set -e
 D=$(cd "$(dirname "$0")" && pwd); R=$D/../raytrace
-mode=${1:-accum}; W=${2:-$D/../desk-out}
-mkdir -p "$W/stills" "$W/accum" "$W/orbit"
+mode=${1:-sweep}; W=${2:-$D/../desk-out}
+mkdir -p "$W/stills" "$W/accum" "$W/orbit" "$W/sweep"
 [ -x "$R" ] || "$D/../build.sh"
 export PATH="$D/../.deps/dl-ffmpeg:$PATH" # the vendored ffmpeg from setup-deps.sh, if any
 H=; [ -x "$HOME/.agentworld/bin/heavy" ] && H=$HOME/.agentworld/bin/heavy
@@ -45,9 +47,23 @@ orbit() {
   done
 }
 
+sweep() { # rendered 30 frames per job; frames on disk are skipped, so rerun to resume
+  cd "$W/sweep"; mkdir -p frames
+  awk 'BEGIN { for (f = 0; f < 180; f++) printf "%d\n", int(256 ^ (f / 179) + 0.5) }' > spp.txt
+  for a in 0 30 60 90 120 150; do
+    [ -s "$(printf frames/anim_%04d.ppm $((a + 29)))" ] && continue
+    $H env RT_MAXDEPTH=9 RT_ORBIT="0 -45 0" RT_CHECKPOINTS="$W/sweep/spp.txt" RT_FRAMES="$a $((a + 29))" "$R" 10 1 1200 256 180
+  done
+  ffmpeg -v error -y -framerate 30 -i "$W/sweep/frames/anim_%04d.ppm" -loop 1 -framerate 30 -t 0.3 -i "$W/sweep/frames/anim_0000.ppm" \
+    -filter_complex "[0]$S[a];[1]$S[z];[a][z]xfade=fade:duration=0.25:offset=5.75,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709[v]" \
+    -map "[v]" $ENC "$W/sweep.mp4"
+  echo "$W/sweep.mp4"
+}
+
+ENC="-an -c:v libx264 -profile:v high -preset slow -crf 23 -maxrate 2M -bufsize 4M -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -movflags +faststart"
+S="scale=1200:800:flags=lanczos,setsar=1,fps=30,format=yuv420p"
+
 encode() { # encode accum|bounces
-  ENC="-an -c:v libx264 -profile:v high -preset slow -crf 23 -maxrate 2M -bufsize 4M -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -movflags +faststart"
-  S="scale=1200:800:flags=lanczos,setsar=1,fps=30,format=yuv420p"
   tmp=$(mktemp -d); i=0 # the orbit out and back: 0..45, 44..0
   for f in $(seq 0 $((ORBIT_FRAMES - 1))) $(seq $((ORBIT_FRAMES - 2)) -1 0); do
     ln -s "$W/orbit/$(printf frames/anim_%04d.ppm $f)" "$tmp/$(printf s_%04d.ppm $i)"; i=$((i + 1))
@@ -69,8 +85,9 @@ encode() { # encode accum|bounces
 }
 
 case $mode in
+  sweep)   (sweep) ;;
   accum)   (accum); (orbit); encode accum ;;
   bounces) (stills); (orbit); encode bounces ;;
-  all)     (accum); (stills); (orbit); encode accum; encode bounces ;;
-  *) echo "usage: desk/clip.sh [accum|bounces|all] [workdir]" >&2; exit 2 ;;
+  all)     (sweep); (accum); (stills); (orbit); encode accum; encode bounces ;;
+  *) echo "usage: desk/clip.sh [sweep|accum|bounces|all] [workdir]" >&2; exit 2 ;;
 esac

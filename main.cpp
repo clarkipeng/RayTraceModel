@@ -4,6 +4,7 @@
 #include <iostream>
 #include <thread>
 #include <atomic>
+#include <sstream>
 #include "general.h"
 #include "camera.h"
 #include "color.h"
@@ -476,10 +477,14 @@ int main(int argc, char **argv) {
 
     // ./raytrace 10 1 [width] [samples] [anim_frames]: a slow push-in while the light slides, one
     // converged frame per time step, written to frames/anim_NNNN.ppm (make-mp4.sh plays them).
-    // RT_ORBIT="from to" instead swings the camera around lookat from one angle (degrees) to the other,
-    // eased at both ends, light fixed; played forward then back it loops. Frames on disk are skipped (resume).
+    // RT_ORBIT="a b c ..." instead swings the camera around lookat through those angles (degrees), equal time
+    // per leg, eased at every angle, light fixed. RT_CHECKPOINTS then gives each frame its own sample count
+    // (one line per frame), so the image clears as the camera moves. Frames on disk are skipped (resume).
     int animFrames = argc > 5 ? atoi(argv[5]) : 0;
     const char *orbit = getenv("RT_ORBIT");
+    std::vector<double> legs; std::vector<int> spp;
+    if (orbit) { std::istringstream in(orbit); for (double a; in >> a;) legs.push_back(a); }
+    if (const char *f = getenv("RT_CHECKPOINTS")) { std::ifstream in(f); for (int c; in >> c;) spp.push_back(c); }
     if (animFrames > 1 && scene == 10) {
         image.resize(3*nx*ny);
         vec3 start = lookfrom;
@@ -496,16 +501,16 @@ int main(int argc, char **argv) {
             node = bvh_node(world);
             vec3 eye = lookat + (start - lookat) * (1.0 - 0.15 * t);
             if (orbit) {
-                double a0 = 0, a1 = 0;
-                sscanf(orbit, "%lf %lf", &a0, &a1);
-                double a = radians(a0 + (a1 - a0) * (1 - cos(pi * t)) / 2), dx = start.x() - lookat.x(), dz = start.z() - lookat.z();
+                double leg = t * (legs.size() - 1), u = leg - std::min(std::floor(leg), legs.size() - 2.0);
+                int i = (int)(leg - u);
+                double a = radians(legs[i] + (legs[i + 1] - legs[i]) * (1 - cos(pi * u)) / 2), dx = start.x() - lookat.x(), dz = start.z() - lookat.z();
                 eye = lookat + vec3(cos(a) * dx + sin(a) * dz, start.y() - lookat.y(), -sin(a) * dx + cos(a) * dz);
             }
             cam = camera(eye, lookat, vup, vfov, aperture, dist_to_focus);
             cam.init(aspect_ratio);
             accum.assign(3*nx*ny, 0.0);
             samplesSoFar = 0;
-            passSamples = ns;
+            passSamples = f < (int)spp.size() ? spp[f] : ns;
             render_pass();
             std::string part = std::string(name) + ".part"; // renamed when complete, so resume never sees half a frame
             { std::ofstream out(part); write_image_to(out, &image[0], nx, ny); }
