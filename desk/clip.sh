@@ -6,7 +6,7 @@
 #   accum   1200x800 converging from 1 to 256 spp, one frame per line of checkpoints.txt
 #   orbit   46 frames swinging the camera 0 -> -45 degrees, 2400x1600 at 64 spp, rendered 4 frames per job
 #   encode  accum (or the bounce stills) -> the orbit out and back -> 250 ms dissolve to the first frame (seamless loop)
-#   sweep   180 frames, 1200x800, swinging 0 -> -45 -> 0 degrees while samples grow from 1 to 256 per frame, so the
+#   sweep   180 frames, 1200x800, swinging 0 -> -45 -> 0 degrees while samples grow smoothly from 2 to 256 per frame, so the
 #           image clears as the camera moves; 250 ms dissolve back to the first frame
 #
 # sweep.mp4 is the site clip; accum.mp4 and bounces.mp4 are alternates. Output: 1200x800, 30 fps, H.264 High, BT.709, no audio.
@@ -50,7 +50,7 @@ orbit() {
 
 sweep() { # rendered 30 frames per job; frames on disk are skipped, so rerun to resume
   cd "$W/sweep"; mkdir -p frames
-  awk 'BEGIN { for (f = 0; f < 180; f++) printf "%d\n", int(256 ^ (f / 179) + 0.5) }' > spp.txt
+  awk 'BEGIN { for (f = 0; f < 180; f++) printf "%.3f\n", 2 * 128 ^ (f / 179) }' > spp.txt
   for a in 0 30 60 90 120 150; do
     [ -s "$(printf frames/anim_%04d.ppm $((a + 29)))" ] && continue
     $H env RT_MAXDEPTH=9 RT_ORBIT="0 -45 0" RT_CHECKPOINTS="$W/sweep/spp.txt" RT_FRAMES="$a $((a + 29))" "$R" 10 1 1200 256 180

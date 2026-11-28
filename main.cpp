@@ -354,6 +354,7 @@ shared_ptr<hittable_list> lights = make_shared<hittable_list>();
 std::vector<uint8_t> image;
 std::vector<double> accum; // running sum of samples per pixel, for progressive frames
 int frames = 1, passSamples, samplesSoFar = 0;
+double passFrac = 0; // chance of one extra sample per pixel, so a fractional spp ramp brightens smoothly
 
 int main(int argc, char **argv) {
     int scene = argc > 1 ? atoi(argv[1]) : 0;
@@ -482,9 +483,9 @@ int main(int argc, char **argv) {
     // (one line per frame), so the image clears as the camera moves. Frames on disk are skipped (resume).
     int animFrames = argc > 5 ? atoi(argv[5]) : 0;
     const char *orbit = getenv("RT_ORBIT");
-    std::vector<double> legs; std::vector<int> spp;
+    std::vector<double> legs, spp;
     if (orbit) { std::istringstream in(orbit); for (double a; in >> a;) legs.push_back(a); }
-    if (const char *f = getenv("RT_CHECKPOINTS")) { std::ifstream in(f); for (int c; in >> c;) spp.push_back(c); }
+    if (const char *f = getenv("RT_CHECKPOINTS")) { std::ifstream in(f); for (double c; in >> c;) spp.push_back(c); }
     if (animFrames > 1 && scene == 10) {
         image.resize(3*nx*ny);
         vec3 start = lookfrom;
@@ -510,7 +511,8 @@ int main(int argc, char **argv) {
             cam.init(aspect_ratio);
             accum.assign(3*nx*ny, 0.0);
             samplesSoFar = 0;
-            passSamples = f < (int)spp.size() ? spp[f] : ns;
+            double s = f < (int)spp.size() ? spp[f] : ns;
+            passSamples = (int)s; passFrac = s - passSamples;
             render_pass();
             std::string part = std::string(name) + ".part"; // renamed when complete, so resume never sees half a frame
             { std::ofstream out(part); write_image_to(out, &image[0], nx, ny); }
@@ -545,7 +547,8 @@ void threadrun(){
     for(int j; (j = nextRow++) < ny;){
         for (int i = 0; i < nx; i++) {
             vec3 sum(0.0);
-            for (int s=0; s < passSamples; s++) {
+            int ps = passSamples + (passFrac > 0 && random_double() < passFrac);
+            for (int s=0; s < ps; s++) {
                 float u = float(i + random_double()) / float(nx);
                 float v = float(j + random_double()) / float(ny);
                 ray r = cam.get_ray(u, v);
@@ -556,7 +559,7 @@ void threadrun(){
             }
             double *acc = &accum[3*(j*nx+i)];
             acc[0] += sum[0]; acc[1] += sum[1]; acc[2] += sum[2];
-            int n = samplesSoFar + passSamples;
+            int n = samplesSoFar + ps;
             vec3 col(acc[0] / n, acc[1] / n, acc[2] / n);
             col = vec3( sqrt(col[0]), sqrt(col[1]), sqrt(col[2]) );
             if (col[0] != col[0]) col[0] = 0.0;
