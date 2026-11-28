@@ -30,7 +30,7 @@ public:
         if(!scene || scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE || !scene->mRootNode)
             {
                 std::cerr << "ERROR::ASSIMP::" << import.GetErrorString() << std::endl;
-                return;
+                std::exit(1); // never render the scene without its model
             }
         directory = path.substr(0, path.find_last_of('/'));
 

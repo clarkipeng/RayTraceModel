@@ -15,6 +15,7 @@ set -e
 D=$(cd "$(dirname "$0")" && pwd); R=$D/../raytrace
 mode=${1:-sweep}; W=${2:-$D/../desk-out}
 mkdir -p "$W/stills" "$W/accum" "$W/orbit" "$W/sweep"
+for s in stills accum orbit sweep; do ln -sfn "$D/../backpack" "$W/$s/backpack"; done # the scene loads backpack/backpack.obj from the cwd
 [ -x "$R" ] || "$D/../build.sh"
 export PATH="$D/../.deps/dl-ffmpeg:$PATH" # the vendored ffmpeg from setup-deps.sh, if any
 H=; [ -x "$HOME/.agentworld/bin/heavy" ] && H=$HOME/.agentworld/bin/heavy
