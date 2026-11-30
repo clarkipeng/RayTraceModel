@@ -363,6 +363,13 @@ void write_count(const char *ppm) {
     std::string n(ppm); n = n.substr(0, n.rfind('.')) + ".spp";
     std::ofstream(n) << std::fixed << std::setprecision(3) << (double)camRays / ((double)nx * ny) << ' ' << camRays << '\n';
 }
+// Saves a frame and its count. The frame lands under its name only when complete, so a resume never sees half a frame.
+void save_frame(const char *name, unsigned char *img) {
+    std::string part = std::string(name) + ".part";
+    { std::ofstream out(part); write_image_to(out, img, nx, ny); }
+    write_count(name);
+    std::rename(part.c_str(), name);
+}
 
 int main(int argc, char **argv) {
     int scene = argc > 1 ? atoi(argv[1]) : 0;
@@ -522,10 +529,7 @@ int main(int argc, char **argv) {
             double s = f < (int)spp.size() ? spp[f] : ns;
             passSamples = (int)s; passFrac = s - passSamples;
             render_pass();
-            std::string part = std::string(name) + ".part"; // renamed when complete, so resume never sees half a frame
-            { std::ofstream out(part); write_image_to(out, &image[0], nx, ny); }
-            write_count(name);
-            std::rename(part.c_str(), name);
+            save_frame(name, &image[0]);
             std::cerr << "\nanimation frame " << f + 1 << " / " << animFrames << std::endl;
         }
         return 0;
@@ -548,7 +552,7 @@ int main(int argc, char **argv) {
     // std::cerr<< (double)cntnan/total<<std::endl;
 }
 std::atomic<int> done{0}, nextRow{0};
-// RT_CLAMP=8 caps each sample's radiance: rare bright caustic paths (light via a mirror onto a wall)
+// RT_CLAMP=10 caps each sample's radiance: rare bright caustic paths (light via a mirror onto a wall)
 // stop showing as white specks at low sample counts, at the cost of slightly dimmer caustics.
 const double sampleClamp = getenv("RT_CLAMP") ? atof(getenv("RT_CLAMP")) : 0;
 void threadrun(){
@@ -601,8 +605,7 @@ void multitreading_render(){
         for (size_t k = 0; k < cps.size(); k++) {
             while (samplesSoFar < cps[k]) { render_pass(); samplesSoFar += passSamples; }
             char name[64]; snprintf(name, sizeof name, "frames/frame_%04d.ppm", (int)k);
-            { std::ofstream out(name); write_image_to(out, &image[0], nx, ny); }
-            write_count(name);
+            save_frame(name, &image[0]);
             std::cerr << "\nframe " << k << " (" << samplesSoFar << " spp)" << std::endl;
         }
         return;
@@ -615,8 +618,7 @@ void multitreading_render(){
         if (samplesSoFar < checkpoint && samplesSoFar < ns) continue;
         char name[64];
         snprintf(name, sizeof name, "frames/frame_%04d.ppm", written++);
-        { std::ofstream out(name); write_image_to(out, &image[0], nx, ny); }
-        write_count(name);
+        save_frame(name, &image[0]);
         std::cerr << "\nframe " << written << " (" << samplesSoFar << " spp)" << std::endl;
         saved++;
         while (saved < frames && (int)std::round(std::exp(std::log((double)ns) * saved / (frames - 1))) <= samplesSoFar) saved++;

@@ -19,9 +19,10 @@ D=$(cd "$(dirname "$0")" && pwd); R=$D/../raytrace
 mode=${1:-sweep}; W=${2:-$D/../desk-out}
 mkdir -p "$W/stills" "$W/accum" "$W/orbit" "$W/sweep"
 for s in stills accum orbit sweep; do ln -sfn "$D/../backpack" "$W/$s/backpack"; done # the scene loads backpack/backpack.obj from the cwd
-[ -x "$R" ] || "$D/../build.sh"
 export PATH="$D/../.deps/dl-ffmpeg:$PATH" # the vendored ffmpeg from setup-deps.sh, if any
 H=; [ -x "$HOME/.agentworld/bin/heavy" ] && H=$HOME/.agentworld/bin/heavy
+# Rebuild when any source is newer than the binary, so an old ./raytrace never silently ignores a newer RT_* option.
+if [ ! -x "$R" ] || [ -n "$(find "$D/.." -maxdepth 1 \( -name '*.cpp' -o -name '*.h' -o -name build.sh \) -newer "$R")" ]; then $H "$D/../build.sh"; fi
 export HEAVY_WAIT=${HEAVY_WAIT:-36000}
 export RT_THREADS=${RT_THREADS:-8} RT_ASPECT=1.5 RT_LOOKFROM="-200 -40 -190" RT_LOOKAT="0 6 25" RT_VFOV=60 RT_APERTURE=16 RT_CLAMP=10
 ORBIT_FRAMES=46
@@ -35,6 +36,7 @@ stills() {
 }
 
 accum() {
+  # Each frame is the running average so far, so a cut-off run starts over; frames land only when complete (.part, renamed).
   last=$(printf 'frames/frame_%04d.ppm' $(($(wc -l < "$D/checkpoints.txt") - 1)))
   cd "$W/accum"; [ -s "$last" ] && return
   mkdir -p frames; $H env RT_MAXDEPTH=9 RT_CHECKPOINTS="$D/checkpoints.txt" "$R" 10 2 1200 256
@@ -98,7 +100,7 @@ ENC="-an -c:v libx264 -profile:v high -preset slow -crf 23 -maxrate 2M -bufsize 
 S="scale=1200:800:flags=lanczos,setsar=1,fps=30,format=yuv420p"
 
 encode() { # encode accum|bounces
-  tmp=$(mktemp -d); i=0 # the orbit out and back: 0..45, 44..0
+  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; i=0 # the orbit out and back: 0..45, 44..0
   for f in $(seq 0 $((ORBIT_FRAMES - 1))) $(seq $((ORBIT_FRAMES - 2)) -1 0); do
     ln -s "$W/orbit/$(printf frames/anim_%04d.ppm $f)" "$tmp/$(printf s_%04d.ppm $i)"; i=$((i + 1))
   done

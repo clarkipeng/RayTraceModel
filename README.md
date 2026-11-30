@@ -17,8 +17,7 @@ After using probability distribution functions(pdfs) to optimize light calculati
 `mkdir -p frames; ./raytrace 10 150 512 1024` renders the backpack room (facing mirrors on the blue and grey walls) one sample per pixel at a time and saves the running average at log-spaced sample counts; `./make-mp4.sh frames out.mp4 20 frame` plays them, so you watch the rays accumulate and the image clear up.
 
 ## The site clip
-`desk/clip.sh` renders the hover clip on [clarkipeng.github.io](https://clarkipeng.github.io) from nothing: `desk/clip.sh accum` for the one on the site (the image converges, then the camera swings out and back), `desk/clip.sh bounces` for the alternate (2, 3, 5, then 9 light bounces), or `desk/clip.sh all`.
+`desk/clip.sh` renders the hover clip on [clarkipeng.github.io](https://clarkipeng.github.io) from nothing: `desk/clip.sh sweep` for the one on the site (the camera swings out and back while each frame gets more samples than the last), `desk/clip.sh accum` (the image converges, then the camera swings) and `desk/clip.sh bounces` (2, 3, 5, then 9 light bounces) for the alternates, or `desk/clip.sh all`.
 Output lands in `desk-out/` (or a workdir given as the second argument).
 `desk/clip.sh sweep` also writes `sweep-count-a.mp4` (a small corner counter) and `sweep-count-b.mp4` (a larger lower third), showing the samples per pixel the renderer actually shot for each frame, which it records beside the frame in `frames/anim_NNNN.spp`.
 Every stage keeps the frames it finished, so a cut-off run picks up where it stopped when you rerun the same command.
-The full render is several hours on 8 threads; `RT_THREADS` changes that.
