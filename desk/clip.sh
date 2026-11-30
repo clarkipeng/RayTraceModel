@@ -13,7 +13,7 @@
 #
 # sweep.mp4 is the site clip; sweep-count-a/b.mp4, accum.mp4 and bounces.mp4 are alternates. Output: 1200x800, 30 fps, H.264 High, BT.709, no audio.
 # The sizes read on the site card, which shows a frame about 280 px wide (type near its 13 px captions).
-# Each render runs through ~/.agentworld/bin/heavy when it exists, so it queues behind other heavy jobs on the machine.
+# Each render and encode runs through ~/.agentworld/bin/heavy when it exists, so it queues behind other heavy jobs on the machine.
 set -e
 D=$(cd "$(dirname "$0")" && pwd); R=$D/../raytrace
 mode=${1:-sweep}; W=${2:-$D/../desk-out}
@@ -88,7 +88,7 @@ sweep_encode() { # sweep_encode [a|b]: sweep.mp4, or sweep-count-a/b.mp4 with th
     counter $1 > count-$1.ass; counter $1 loop > loop-$1.ass
     A=",subtitles=count-$1.ass:fontsdir=$D/fonts"; Z=",subtitles=loop-$1.ass:fontsdir=$D/fonts"
   fi
-  ffmpeg -v error -y -framerate 30 -i frames/anim_%04d.ppm -loop 1 -framerate 30 -t 0.3 -i frames/anim_0000.ppm \
+  $H ffmpeg -v error -y -framerate 30 -i frames/anim_%04d.ppm -loop 1 -framerate 30 -t 0.3 -i frames/anim_0000.ppm \
     -filter_complex "[0]$S$A[a];[1]$S$Z[z];[a][z]xfade=fade:duration=0.25:offset=5.75,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709[v]" \
     -map "[v]" $ENC "$out"
   echo "$out"
@@ -112,7 +112,7 @@ encode() { # encode accum|bounces
     for d in 2 3 5 9; do IN="$IN -loop 1 -framerate 30 -t 1 -i $W/stills/depth$d.ppm"; done
     CHAIN="[0]$S[a];[1]$S[b];[2]$S[c];[3]$S[d];[4]$S[o];[5]$S[z];[a][b]xfade=fade:duration=0.25:offset=0.75[ab];[ab][c]xfade=fade:duration=0.25:offset=1.5[abc];[abc][d]xfade=fade:duration=0.25:offset=2.25[abcd];[abcd][o]xfade=fade:duration=0.25:offset=3[ao]"
   fi
-  ffmpeg -v error -y $IN -framerate 30 -i "$tmp/s_%04d.ppm" -loop 1 -framerate 30 -t 0.3 -i "$first" \
+  $H ffmpeg -v error -y $IN -framerate 30 -i "$tmp/s_%04d.ppm" -loop 1 -framerate 30 -t 0.3 -i "$first" \
     -filter_complex "$CHAIN;[ao][z]xfade=fade:duration=0.25:offset=$(echo "$start + $orbit - 0.25" | bc -l),format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709[v]" \
     -map "[v]" $ENC "$W/$1.mp4"
   rm -rf "$tmp"; echo "$W/$1.mp4"
