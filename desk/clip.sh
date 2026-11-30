@@ -9,7 +9,7 @@
 #   sweep   180 frames, 1200x800, swinging 0 -> -45 -> 0 degrees while samples grow smoothly from 2 to 256 per frame, so the
 #           image clears as the camera moves; 250 ms dissolve back to the first frame. Also encoded with an on-frame counter
 #           of the samples per pixel the renderer actually shot (its frames/anim_NNNN.spp): sweep-count-a.mp4, a small
-#           corner counter, and sweep-count-b.mp4, a larger lower third with the running ray total.
+#           corner counter, and sweep-count-b.mp4, a larger lower third; both show the frame's ray total too.
 #
 # sweep.mp4 is the site clip; sweep-count-a/b.mp4, accum.mp4 and bounces.mp4 are alternates. Output: 1200x800, 30 fps, H.264 High, BT.709, no audio.
 # The sizes read on the site card, which shows a frame about 280 px wide (type near its 13 px captions).
@@ -75,7 +75,7 @@ counter() { # counter a|b [loop]: ASS subtitles giving each frame the count from
       file = sprintf("frames/anim_%04d.spp", f)
       if ((getline line < file) <= 0) { print "missing " file > "/dev/stderr"; exit 1 }
       split(line, v, " "); spp = sprintf(v[1] < 10 ? "%.1f" : "%.0f", v[1]); rays = sprintf("%.1f", v[2] / 1e6)
-      if (style == "a") text = spp " samples / pixel"
+      if (style == "a") text = spp " samples / pixel\\N" rays " M rays"
       else text = "{\\fnInter\\b1\\fs128}" spp "{\\fnInter Medium\\b0\\fs44}\\Nsamples per pixel  ·  " rays " M rays"
       t0 = int(f * 100 / 30); t1 = loop ? 999 : int((f + 1) * 100 / 30) # frame f shows over [f/30, (f+1)/30)
       printf "Dialogue: 0,0:00:%02d.%02d,0:00:%02d.%02d,%s,,0,0,0,,%s\n", t0 / 100, t0 % 100, t1 / 100, t1 % 100, style, text
