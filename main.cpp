@@ -470,6 +470,8 @@ int main(int argc, char **argv) {
     // Optional depth of field through the thin-lens camera: RT_APERTURE=8 RT_FOCUS=300 (focus defaults to the lookat distance).
     if (const char *s = getenv("RT_APERTURE")) { aperture = atof(s); dist_to_focus = (lookat - lookfrom).length(); }
     if (const char *s = getenv("RT_FOCUS")) dist_to_focus = atof(s);
+    // Optional bounce limit, e.g. RT_DEPTH=3: how many times a ray may scatter or reflect before it returns black.
+    if (const char *s = getenv("RT_DEPTH")) mxdepth = std::max(1, atoi(s));
     ny = static_cast<int>(nx / aspect_ratio);
 
     // ./raytrace 10 1 [width] [samples] [anim_frames]: a slow push-in while the light slides, one
