@@ -63,35 +63,37 @@ sweep() { # rendered 30 frames per job; frames on disk are skipped, so rerun to 
   for style in "" a b; do sweep_encode $style; done
 }
 
-counter() { # counter a|b [loop]: ASS subtitles giving each frame the count from its .spp ("<mean spp> <camera rays>");
-  # with loop, one event holding frame 0's count, for the first frame repeated in the closing dissolve
-  awk -v style=$1 -v loop=$2 'BEGIN {
+counter() { # counter a|b s: ASS subtitles giving each output frame the count from its .spp ("<mean spp> <camera rays>");
+  # from second s (mid closing dissolve) to the end it shows frame 0's, the frame the clip loops back to.
+  # Burned in after the dissolve, so two counts never blend into one another.
+  awk -v style=$1 -v sw=$2 'BEGIN {
+    n = int(sw * 30)
     print "[Script Info]\nScriptType: v4.00+\nPlayResX: 1200\nPlayResY: 800\n\n[V4+ Styles]"
     print "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding"
     print "Style: a,Inter Medium,50,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,0,3,9,0,44,36,1"
     print "Style: b,Inter Medium,44,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,0,3,1,52,0,44,1"
     print "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
-    for (f = 0; f < (loop ? 1 : 180); f++) {
-      file = sprintf("frames/anim_%04d.spp", f)
+    for (f = 0; f <= n; f++) {
+      file = sprintf("frames/anim_%04d.spp", f < n ? f : 0); close(file)
       if ((getline line < file) <= 0) { print "missing " file > "/dev/stderr"; exit 1 }
       split(line, v, " "); spp = sprintf(v[1] < 10 ? "%.1f" : "%.0f", v[1]); rays = sprintf("%.1f", v[2] / 1e6)
       if (style == "a") text = spp " samples / pixel\\N" rays " M rays"
       else text = "{\\fnInter\\b1\\fs128}" spp "{\\fnInter Medium\\b0\\fs44}\\Nsamples per pixel  ·  " rays " M rays"
-      t0 = int(f * 100 / 30); t1 = loop ? 999 : int((f + 1) * 100 / 30) # frame f shows over [f/30, (f+1)/30)
+      t0 = int(f * 100 / 30); t1 = f < n ? int((f + 1) * 100 / 30) : 999 # frame f shows over [f/30, (f+1)/30)
       printf "Dialogue: 0,0:00:%02d.%02d,0:00:%02d.%02d,%s,,0,0,0,,%s\n", t0 / 100, t0 % 100, t1 / 100, t1 % 100, style, text
     }
   }'
 }
 
 sweep_encode() { # sweep_encode [a|b]: sweep.mp4, or sweep-count-a/b.mp4 with that counter burned in
-  cd "$W/sweep"; out=$W/sweep.mp4; A=; Z=
+  cd "$W/sweep"; out=$W/sweep.mp4; A=
   if [ -n "$1" ]; then
     out=$W/sweep-count-$1.mp4
-    counter $1 > count-$1.ass; counter $1 loop > loop-$1.ass
-    A=",subtitles=count-$1.ass:fontsdir=$D/fonts"; Z=",subtitles=loop-$1.ass:fontsdir=$D/fonts"
+    counter $1 5.875 > count-$1.ass # midway through the dissolve below (offset 5.75, duration 0.25)
+    A=",subtitles=count-$1.ass:fontsdir=$D/fonts"
   fi
   $H ffmpeg -v error -y -framerate 30 -i frames/anim_%04d.ppm -loop 1 -framerate 30 -t 0.3 -i frames/anim_0000.ppm \
-    -filter_complex "[0]$S$A[a];[1]$S$Z[z];[a][z]xfade=fade:duration=0.25:offset=5.75,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709[v]" \
+    -filter_complex "[0]$S[a];[1]$S[z];[a][z]xfade=fade:duration=0.25:offset=5.75$A,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709[v]" \
     -map "[v]" $ENC "$out"
   echo "$out"
 }
