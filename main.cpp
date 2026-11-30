@@ -5,6 +5,7 @@
 #include <thread>
 #include <atomic>
 #include <sstream>
+#include <iomanip>
 #include "general.h"
 #include "camera.h"
 #include "color.h"
@@ -355,6 +356,13 @@ std::vector<uint8_t> image;
 std::vector<double> accum; // running sum of samples per pixel, for progressive frames
 int frames = 1, passSamples, samplesSoFar = 0;
 double passFrac = 0; // chance of one extra sample per pixel, so a fractional spp ramp brightens smoothly
+// Camera rays actually shot into the current image. Each saved frame gets frames/<name>.spp beside it:
+// "<mean samples per pixel> <camera rays>", so a clip's on-frame counter shows the real count, not a target.
+std::atomic<long long> camRays{0};
+void write_count(const char *ppm) {
+    std::string n(ppm); n = n.substr(0, n.rfind('.')) + ".spp";
+    std::ofstream(n) << std::fixed << std::setprecision(3) << (double)camRays / ((double)nx * ny) << ' ' << camRays << '\n';
+}
 
 int main(int argc, char **argv) {
     int scene = argc > 1 ? atoi(argv[1]) : 0;
@@ -510,12 +518,13 @@ int main(int argc, char **argv) {
             cam = camera(eye, lookat, vup, vfov, aperture, dist_to_focus);
             cam.init(aspect_ratio);
             accum.assign(3*nx*ny, 0.0);
-            samplesSoFar = 0;
+            samplesSoFar = 0; camRays = 0;
             double s = f < (int)spp.size() ? spp[f] : ns;
             passSamples = (int)s; passFrac = s - passSamples;
             render_pass();
             std::string part = std::string(name) + ".part"; // renamed when complete, so resume never sees half a frame
             { std::ofstream out(part); write_image_to(out, &image[0], nx, ny); }
+            write_count(name);
             std::rename(part.c_str(), name);
             std::cerr << "\nanimation frame " << f + 1 << " / " << animFrames << std::endl;
         }
@@ -545,9 +554,11 @@ const double sampleClamp = getenv("RT_CLAMP") ? atof(getenv("RT_CLAMP")) : 0;
 void threadrun(){
     // Threads pull rows one at a time, so the rows through the model don't leave other threads idle.
     for(int j; (j = nextRow++) < ny;){
+        long long rowRays = 0;
         for (int i = 0; i < nx; i++) {
             vec3 sum(0.0);
             int ps = passSamples + (passFrac > 0 && random_double() < passFrac);
+            rowRays += ps;
             for (int s=0; s < ps; s++) {
                 float u = float(i + random_double()) / float(nx);
                 float v = float(j + random_double()) / float(ny);
@@ -570,6 +581,7 @@ void threadrun(){
             image[3*(j*nx+i)+1] = int(255.999*fmin(1.0,col[1]));
             image[3*(j*nx+i)+2] = int(255.999*fmin(1.0,col[2]));
         }
+        camRays += rowRays;
         done++;
         std::cerr<<'\r'<< done << " / "<< ny<<std::flush;
     }
@@ -577,7 +589,7 @@ void threadrun(){
 }
 void render_pass();
 void multitreading_render(){
-    accum.assign(3*nx*ny, 0.0);
+    accum.assign(3*nx*ny, 0.0); camRays = 0;
     // frames == 1: one pass of ns samples, the original still.
     if (frames == 1) { passSamples = ns; render_pass(); write_image(&image[0], nx, ny); return; }
     // Otherwise: one sample per pixel per pass, saving the running average at `frames` checkpoints
@@ -589,7 +601,8 @@ void multitreading_render(){
         for (size_t k = 0; k < cps.size(); k++) {
             while (samplesSoFar < cps[k]) { render_pass(); samplesSoFar += passSamples; }
             char name[64]; snprintf(name, sizeof name, "frames/frame_%04d.ppm", (int)k);
-            std::ofstream out(name); write_image_to(out, &image[0], nx, ny);
+            { std::ofstream out(name); write_image_to(out, &image[0], nx, ny); }
+            write_count(name);
             std::cerr << "\nframe " << k << " (" << samplesSoFar << " spp)" << std::endl;
         }
         return;
@@ -602,8 +615,8 @@ void multitreading_render(){
         if (samplesSoFar < checkpoint && samplesSoFar < ns) continue;
         char name[64];
         snprintf(name, sizeof name, "frames/frame_%04d.ppm", written++);
-        std::ofstream out(name);
-        write_image_to(out, &image[0], nx, ny);
+        { std::ofstream out(name); write_image_to(out, &image[0], nx, ny); }
+        write_count(name);
         std::cerr << "\nframe " << written << " (" << samplesSoFar << " spp)" << std::endl;
         saved++;
         while (saved < frames && (int)std::round(std::exp(std::log((double)ns) * saved / (frames - 1))) <= samplesSoFar) saved++;
