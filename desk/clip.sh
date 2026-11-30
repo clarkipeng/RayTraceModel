@@ -74,7 +74,7 @@ counter() { # counter a|b [loop]: ASS subtitles giving each frame the count from
     for (f = 0; f < (loop ? 1 : 180); f++) {
       file = sprintf("frames/anim_%04d.spp", f)
       if ((getline line < file) <= 0) { print "missing " file > "/dev/stderr"; exit 1 }
-      split(line, v, " "); spp = sprintf("%.0f", v[1]); rays = sprintf("%.1f", v[2] / 1e6)
+      split(line, v, " "); spp = sprintf(v[1] < 10 ? "%.1f" : "%.0f", v[1]); rays = sprintf("%.1f", v[2] / 1e6)
       if (style == "a") text = spp " samples / pixel"
       else text = "{\\fnInter\\b1\\fs128}" spp "{\\fnInter Medium\\b0\\fs44}\\Nsamples per pixel  ·  " rays " M rays"
       t0 = int(f * 100 / 30); t1 = loop ? 999 : int((f + 1) * 100 / 30) # frame f shows over [f/30, (f+1)/30)
