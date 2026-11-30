@@ -6,12 +6,12 @@
 #   accum   1200x800 converging from 1 to 256 spp, one frame per line of checkpoints.txt
 #   orbit   46 frames swinging the camera 0 -> -45 degrees, 2400x1600 at 64 spp, rendered 4 frames per job
 #   encode  accum (or the bounce stills) -> the orbit out and back -> 250 ms dissolve to the first frame (seamless loop)
-#   sweep   180 frames, 1200x800, swinging 0 -> -45 -> 0 degrees while samples grow smoothly from 2 to 256 per frame, so the
-#           image clears as the camera moves; 250 ms dissolve back to the first frame. Also encoded with an on-frame counter
-#           of the samples per pixel the renderer actually shot (its frames/anim_NNNN.spp): sweep-count-a.mp4, a small
-#           corner counter, and sweep-count-b.mp4, a larger lower third; both show the frame's ray total too.
+#   sweep   180 frames, 1200x800: one full 360-degree orbit of the backpack while samples grow smoothly from 2 to 256 per
+#           frame, so the image clears as the camera moves; then 3 s held on the converged last frame, and a 250 ms dissolve
+#           back to the first. A counter in the bottom-right corner shows the samples per pixel and rays the renderer
+#           actually shot for each frame (its frames/anim_NNNN.spp).
 #
-# sweep.mp4 is the site clip; sweep-count-a/b.mp4, accum.mp4 and bounces.mp4 are alternates. Output: 1200x800, 30 fps, H.264 High, BT.709, no audio.
+# sweep.mp4 is the site clip; accum.mp4 and bounces.mp4 are alternates. Output: 1200x800, 30 fps, H.264 High, BT.709, no audio.
 # The sizes read on the site card, which shows a frame about 280 px wide (type near its 13 px captions).
 # Each render and encode runs through ~/.agentworld/bin/heavy when it exists, so it queues behind other heavy jobs on the machine.
 set -e
@@ -58,44 +58,39 @@ sweep() { # rendered 30 frames per job; frames on disk are skipped, so rerun to 
   awk 'BEGIN { for (f = 0; f < 180; f++) printf "%.3f\n", 2 * 128 ^ (f / 179) }' > spp.txt
   for a in 0 30 60 90 120 150; do
     [ -s "$(printf frames/anim_%04d.ppm $((a + 29)))" ] && continue
-    $H env RT_MAXDEPTH=9 RT_ORBIT="0 -45 0" RT_CHECKPOINTS="$W/sweep/spp.txt" RT_FRAMES="$a $((a + 29))" "$R" 10 1 1200 256 180
+    # Centred on the backpack and close enough that a full circle stays inside the room (its walls are 273 from the centre).
+    $H env RT_MAXDEPTH=9 RT_LOOKFROM="-173 -40 -173" RT_LOOKAT="0 6 0" RT_VFOV=70 RT_ORBIT="0 360" RT_CHECKPOINTS="$W/sweep/spp.txt" \
+      RT_FRAMES="$a $((a + 29))" "$R" 10 1 1200 256 180
   done
-  for style in "" a b; do sweep_encode $style; done
+  sweep_encode
 }
 
-counter() { # counter a|b s: ASS subtitles giving each output frame the count from its .spp ("<mean spp> <camera rays>");
-  # from second s (mid closing dissolve) to the end it shows frame 0's, the frame the clip loops back to.
+counter() { # counter n s: ASS subtitles giving each of the n frames the count from its .spp ("<mean spp> <camera rays>"),
+  # the last one held until second s (mid closing dissolve), then frame 0's, the frame the clip loops back to.
   # Burned in after the dissolve, so two counts never blend into one another.
-  awk -v style=$1 -v sw=$2 'BEGIN {
-    n = int(sw * 30)
+  awk -v n=$1 -v sw=$2 'BEGIN {
     print "[Script Info]\nScriptType: v4.00+\nPlayResX: 1200\nPlayResY: 800\n\n[V4+ Styles]"
     print "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding"
-    print "Style: a,Inter Medium,50,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,0,3,9,0,44,36,1"
-    print "Style: b,Inter Medium,44,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,0,3,1,52,0,44,1"
+    print "Style: c,Inter Medium,44,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,0,3,3,0,52,44,1"
     print "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
     for (f = 0; f <= n; f++) {
       file = sprintf("frames/anim_%04d.spp", f < n ? f : 0); close(file)
       if ((getline line < file) <= 0) { print "missing " file > "/dev/stderr"; exit 1 }
       split(line, v, " "); spp = sprintf(v[1] < 10 ? "%.1f" : "%.0f", v[1]); rays = sprintf("%.1f", v[2] / 1e6)
-      if (style == "a") text = spp " samples / pixel\\N" rays " M rays"
-      else text = "{\\fnInter\\b1\\fs128}" spp "{\\fnInter Medium\\b0\\fs44}\\Nsamples per pixel  ·  " rays " M rays"
-      t0 = int(f * 100 / 30); t1 = f < n ? int((f + 1) * 100 / 30) : 999 # frame f shows over [f/30, (f+1)/30)
-      printf "Dialogue: 0,0:00:%02d.%02d,0:00:%02d.%02d,%s,,0,0,0,,%s\n", t0 / 100, t0 % 100, t1 / 100, t1 % 100, style, text
+      text = "{\\fnInter\\b1\\fs128}" spp "{\\fnInter Medium\\b0\\fs44}\\Nsamples per pixel  ·  " rays " M rays"
+      t0 = f < n ? int(f * 100 / 30) : int(sw * 100); t1 = f < n - 1 ? int((f + 1) * 100 / 30) : f < n ? int(sw * 100) : 9999 # frame f shows over [f/30, (f+1)/30)
+      printf "Dialogue: 0,0:%02d:%02d.%02d,0:%02d:%02d.%02d,c,,0,0,0,,%s\n", t0 / 6000, t0 / 100 % 60, t0 % 100, t1 / 6000, t1 / 100 % 60, t1 % 100, text
     }
   }'
 }
 
-sweep_encode() { # sweep_encode [a|b]: sweep.mp4, or sweep-count-a/b.mp4 with that counter burned in
-  cd "$W/sweep"; out=$W/sweep.mp4; A=
-  if [ -n "$1" ]; then
-    out=$W/sweep-count-$1.mp4
-    counter $1 5.875 > count-$1.ass # midway through the dissolve below (offset 5.75, duration 0.25)
-    A=",subtitles=count-$1.ass:fontsdir=$D/fonts"
-  fi
+sweep_encode() { # sweep.mp4: the 180 frames, 3 s held on the last, a 250 ms dissolve to the first, the counter burned in on top
+  cd "$W/sweep"
+  counter 180 8.875 > count.ass # midway through the dissolve below (offset 6 + 3 - 0.25, duration 0.25)
   $H ffmpeg -v error -y -framerate 30 -i frames/anim_%04d.ppm -loop 1 -framerate 30 -t 0.3 -i frames/anim_0000.ppm \
-    -filter_complex "[0]$S[a];[1]$S[z];[a][z]xfade=fade:duration=0.25:offset=5.75$A,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709[v]" \
-    -map "[v]" $ENC "$out"
-  echo "$out"
+    -filter_complex "[0]$S,tpad=stop_mode=clone:stop_duration=3[a];[1]$S[z];[a][z]xfade=fade:duration=0.25:offset=8.75,subtitles=count.ass:fontsdir=$D/fonts,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709[v]" \
+    -map "[v]" $ENC -maxrate 1.6M -bufsize 3.2M "$W/sweep.mp4" # 9.07 s at 1.6 Mb/s stays under the site's 2 MB per clip
+  echo "$W/sweep.mp4"
 }
 
 ENC="-an -c:v libx264 -profile:v high -preset slow -crf 23 -maxrate 2M -bufsize 4M -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -movflags +faststart"
