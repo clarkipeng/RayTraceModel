@@ -4,8 +4,9 @@
 set -e
 cd "$(dirname "$0")"
 A=${ASSIMP:-$PWD/.deps/assimp}
+L=${ASSIMP:+$A/lib}; L=${L:-'$ORIGIN/.deps/assimp/lib'} # the vendored Assimp relative to the binary, so the checkout can move
 g++ -std=c++17 -O3 -pthread main.cpp -o raytrace \
   -I external -I "$A/include" \
   -L "$A/lib" -lassimp \
-  -Wl,-rpath,"$A/lib"
+  -Wl,-rpath,"$L"
 echo raytrace

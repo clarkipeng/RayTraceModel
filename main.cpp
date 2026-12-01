@@ -5,6 +5,7 @@
 #include <thread>
 #include <atomic>
 #include <sstream>
+#include <iomanip>
 #include "general.h"
 #include "camera.h"
 #include "color.h"
@@ -37,8 +38,12 @@ double anim_t = -1; // animation time in [0, 1]; negative when not animating
 void test(hittable_list &world, std::shared_ptr<hittable_list> &lights){
     // While animating, the ceiling light slides across the room so reflections and shadows sweep.
     double dx = anim_t >= 0 ? (anim_t - 0.5) * 240 : 0;
-    shared_ptr<material> aluminum = make_shared<metal>(vec3(0.8, 0.85, 0.88), 0.0);
-    model m("backpack/backpack.obj", 60.0, aluminum);
+    // RT_GLOSS=r0 coats a grey backpack with a clear coat of head-on reflectance r0 (0 is matte); unset, it is chrome,
+    // which in a mirrored box breaks into shards in a moving shot.
+    const char *gloss = getenv("RT_GLOSS");
+    shared_ptr<material> skin = gloss ? shared_ptr<material>(make_shared<glossy>(vec3(0.73), atof(gloss)))
+                                      : shared_ptr<material>(make_shared<metal>(vec3(0.8, 0.85, 0.88), 0.0));
+    model m("backpack/backpack.obj", 60.0, skin);
     world = m.getHittableList();
     auto red   = make_shared<lambertian>(vec3(.65, .05, .05));
     auto white = make_shared<lambertian>(vec3(.73, .73, .73));
@@ -355,6 +360,20 @@ std::vector<uint8_t> image;
 std::vector<double> accum; // running sum of samples per pixel, for progressive frames
 int frames = 1, passSamples, samplesSoFar = 0;
 double passFrac = 0; // chance of one extra sample per pixel, so a fractional spp ramp brightens smoothly
+// Camera rays actually shot into the current image. Each saved frame gets frames/<name>.spp beside it:
+// "<mean samples per pixel> <camera rays>", so a clip's on-frame counter shows the real count, not a target.
+std::atomic<long long> camRays{0};
+void write_count(const char *ppm) {
+    std::string n(ppm); n = n.substr(0, n.rfind('.')) + ".spp";
+    std::ofstream(n) << std::fixed << std::setprecision(3) << (double)camRays / ((double)nx * ny) << ' ' << camRays << '\n';
+}
+// Saves a frame and its count. The frame lands under its name only when complete, so a resume never sees half a frame.
+void save_frame(const char *name, unsigned char *img) {
+    std::string part = std::string(name) + ".part";
+    { std::ofstream out(part); write_image_to(out, img, nx, ny); }
+    write_count(name);
+    std::rename(part.c_str(), name);
+}
 
 int main(int argc, char **argv) {
     int scene = argc > 1 ? atoi(argv[1]) : 0;
@@ -510,13 +529,11 @@ int main(int argc, char **argv) {
             cam = camera(eye, lookat, vup, vfov, aperture, dist_to_focus);
             cam.init(aspect_ratio);
             accum.assign(3*nx*ny, 0.0);
-            samplesSoFar = 0;
+            samplesSoFar = 0; camRays = 0;
             double s = f < (int)spp.size() ? spp[f] : ns;
             passSamples = (int)s; passFrac = s - passSamples;
             render_pass();
-            std::string part = std::string(name) + ".part"; // renamed when complete, so resume never sees half a frame
-            { std::ofstream out(part); write_image_to(out, &image[0], nx, ny); }
-            std::rename(part.c_str(), name);
+            save_frame(name, &image[0]);
             std::cerr << "\nanimation frame " << f + 1 << " / " << animFrames << std::endl;
         }
         return 0;
@@ -539,15 +556,17 @@ int main(int argc, char **argv) {
     // std::cerr<< (double)cntnan/total<<std::endl;
 }
 std::atomic<int> done{0}, nextRow{0};
-// RT_CLAMP=8 caps each sample's radiance: rare bright caustic paths (light via a mirror onto a wall)
+// RT_CLAMP=10 caps each sample's radiance: rare bright caustic paths (light via a mirror onto a wall)
 // stop showing as white specks at low sample counts, at the cost of slightly dimmer caustics.
 const double sampleClamp = getenv("RT_CLAMP") ? atof(getenv("RT_CLAMP")) : 0;
 void threadrun(){
     // Threads pull rows one at a time, so the rows through the model don't leave other threads idle.
     for(int j; (j = nextRow++) < ny;){
+        long long rowRays = 0;
         for (int i = 0; i < nx; i++) {
             vec3 sum(0.0);
             int ps = passSamples + (passFrac > 0 && random_double() < passFrac);
+            rowRays += ps;
             for (int s=0; s < ps; s++) {
                 float u = float(i + random_double()) / float(nx);
                 float v = float(j + random_double()) / float(ny);
@@ -570,6 +589,7 @@ void threadrun(){
             image[3*(j*nx+i)+1] = int(255.999*fmin(1.0,col[1]));
             image[3*(j*nx+i)+2] = int(255.999*fmin(1.0,col[2]));
         }
+        camRays += rowRays;
         done++;
         std::cerr<<'\r'<< done << " / "<< ny<<std::flush;
     }
@@ -577,7 +597,7 @@ void threadrun(){
 }
 void render_pass();
 void multitreading_render(){
-    accum.assign(3*nx*ny, 0.0);
+    accum.assign(3*nx*ny, 0.0); camRays = 0;
     // frames == 1: one pass of ns samples, the original still.
     if (frames == 1) { passSamples = ns; render_pass(); write_image(&image[0], nx, ny); return; }
     // Otherwise: one sample per pixel per pass, saving the running average at `frames` checkpoints
@@ -589,7 +609,7 @@ void multitreading_render(){
         for (size_t k = 0; k < cps.size(); k++) {
             while (samplesSoFar < cps[k]) { render_pass(); samplesSoFar += passSamples; }
             char name[64]; snprintf(name, sizeof name, "frames/frame_%04d.ppm", (int)k);
-            std::ofstream out(name); write_image_to(out, &image[0], nx, ny);
+            save_frame(name, &image[0]);
             std::cerr << "\nframe " << k << " (" << samplesSoFar << " spp)" << std::endl;
         }
         return;
@@ -602,8 +622,7 @@ void multitreading_render(){
         if (samplesSoFar < checkpoint && samplesSoFar < ns) continue;
         char name[64];
         snprintf(name, sizeof name, "frames/frame_%04d.ppm", written++);
-        std::ofstream out(name);
-        write_image_to(out, &image[0], nx, ny);
+        save_frame(name, &image[0]);
         std::cerr << "\nframe " << written << " (" << samplesSoFar << " spp)" << std::endl;
         saved++;
         while (saved < frames && (int)std::round(std::exp(std::log((double)ns) * saved / (frames - 1))) <= samplesSoFar) saved++;

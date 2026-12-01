@@ -6,19 +6,23 @@
 #   accum   1200x800 converging from 1 to 256 spp, one frame per line of checkpoints.txt
 #   orbit   46 frames swinging the camera 0 -> -45 degrees, 2400x1600 at 64 spp, rendered 4 frames per job
 #   encode  accum (or the bounce stills) -> the orbit out and back -> 250 ms dissolve to the first frame (seamless loop)
-#   sweep   180 frames, 1200x800, swinging 0 -> -45 -> 0 degrees while samples grow smoothly from 2 to 256 per frame, so the
-#           image clears as the camera moves; 250 ms dissolve back to the first frame
+#   sweep   180 frames, 1200x800: one full 360-degree orbit of a glossy grey backpack (RT_GLOSS),
+#           while samples grow smoothly from 2 to 256 per frame, so the image clears as the camera moves; then 3 s held
+#           on the converged last frame, and a 250 ms dissolve back to the first. A counter in the bottom-right corner shows
+#           the samples per pixel and rays the renderer actually shot for each frame (its frames/anim_NNNN.spp).
 #
 # sweep.mp4 is the site clip; accum.mp4 and bounces.mp4 are alternates. Output: 1200x800, 30 fps, H.264 High, BT.709, no audio.
-# Each render runs through ~/.agentworld/bin/heavy when it exists, so it queues behind other heavy jobs on the machine.
+# The sizes read on the site card, which shows a frame about 280 px wide (type near its 13 px captions).
+# Each render and encode runs through ~/.agentworld/bin/heavy when it exists, so it queues behind other heavy jobs on the machine.
 set -e
 D=$(cd "$(dirname "$0")" && pwd); R=$D/../raytrace
 mode=${1:-sweep}; W=${2:-$D/../desk-out}
 mkdir -p "$W/stills" "$W/accum" "$W/orbit" "$W/sweep"
 for s in stills accum orbit sweep; do ln -sfn "$D/../backpack" "$W/$s/backpack"; done # the scene loads backpack/backpack.obj from the cwd
-[ -x "$R" ] || "$D/../build.sh"
 export PATH="$D/../.deps/dl-ffmpeg:$PATH" # the vendored ffmpeg from setup-deps.sh, if any
 H=; [ -x "$HOME/.agentworld/bin/heavy" ] && H=$HOME/.agentworld/bin/heavy
+# Rebuild when any source is newer than the binary, so an old ./raytrace never silently ignores a newer RT_* option.
+if [ ! -x "$R" ] || [ -n "$(find "$D/.." -maxdepth 1 \( -name '*.cpp' -o -name '*.h' -o -name build.sh \) -newer "$R")" ]; then $H "$D/../build.sh"; fi
 export HEAVY_WAIT=${HEAVY_WAIT:-36000}
 export RT_THREADS=${RT_THREADS:-8} RT_ASPECT=1.5 RT_LOOKFROM="-200 -40 -190" RT_LOOKAT="0 6 25" RT_VFOV=60 RT_APERTURE=16 RT_CLAMP=10
 ORBIT_FRAMES=46
@@ -32,6 +36,7 @@ stills() {
 }
 
 accum() {
+  # Each frame is the running average so far, so a cut-off run starts over; frames land only when complete (.part, renamed).
   last=$(printf 'frames/frame_%04d.ppm' $(($(wc -l < "$D/checkpoints.txt") - 1)))
   cd "$W/accum"; [ -s "$last" ] && return
   mkdir -p frames; $H env RT_MAXDEPTH=9 RT_CHECKPOINTS="$D/checkpoints.txt" "$R" 10 2 1200 256
@@ -53,11 +58,38 @@ sweep() { # rendered 30 frames per job; frames on disk are skipped, so rerun to 
   awk 'BEGIN { for (f = 0; f < 180; f++) printf "%.3f\n", 2 * 128 ^ (f / 179) }' > spp.txt
   for a in 0 30 60 90 120 150; do
     [ -s "$(printf frames/anim_%04d.ppm $((a + 29)))" ] && continue
-    $H env RT_MAXDEPTH=9 RT_ORBIT="0 -45 0" RT_CHECKPOINTS="$W/sweep/spp.txt" RT_FRAMES="$a $((a + 29))" "$R" 10 1 1200 256 180
+    # Centred on the backpack and close enough that a full circle stays inside the room (its walls are 273 from the centre).
+    $H env RT_MAXDEPTH=9 RT_GLOSS=0.2 RT_APERTURE=0 RT_LOOKFROM="-173 -40 -173" RT_LOOKAT="0 6 0" RT_VFOV=70 RT_ORBIT="0 360" RT_CHECKPOINTS="$W/sweep/spp.txt" \
+      RT_FRAMES="$a $((a + 29))" "$R" 10 1 1200 256 180
   done
-  ffmpeg -v error -y -framerate 30 -i "$W/sweep/frames/anim_%04d.ppm" -loop 1 -framerate 30 -t 0.3 -i "$W/sweep/frames/anim_0000.ppm" \
-    -filter_complex "[0]$S[a];[1]$S[z];[a][z]xfade=fade:duration=0.25:offset=5.75,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709[v]" \
-    -map "[v]" $ENC "$W/sweep.mp4"
+  sweep_encode
+}
+
+counter() { # counter n s: ASS subtitles giving each of the n frames the count from its .spp ("<mean spp> <camera rays>"),
+  # the last one held until second s (mid closing dissolve), then frame 0's, the frame the clip loops back to.
+  # Burned in after the dissolve, so two counts never blend into one another.
+  awk -v n=$1 -v sw=$2 'BEGIN {
+    print "[Script Info]\nScriptType: v4.00+\nPlayResX: 1200\nPlayResY: 800\n\n[V4+ Styles]"
+    print "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding"
+    print "Style: c,Inter Medium,44,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,0,3,3,0,52,44,1"
+    print "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
+    for (f = 0; f <= n; f++) {
+      file = sprintf("frames/anim_%04d.spp", f < n ? f : 0); close(file)
+      if ((getline line < file) <= 0) { print "missing " file > "/dev/stderr"; exit 1 }
+      split(line, v, " "); spp = sprintf(v[1] < 10 ? "%.1f" : "%.0f", v[1]); rays = sprintf("%.1f", v[2] / 1e6)
+      text = "{\\fnInter\\b1\\fs128}" spp "{\\fnInter Medium\\b0\\fs44}\\Nsamples per pixel  ·  " rays " M rays"
+      t0 = f < n ? int(f * 100 / 30) : int(sw * 100); t1 = f < n - 1 ? int((f + 1) * 100 / 30) : f < n ? int(sw * 100) : 9999 # frame f shows over [f/30, (f+1)/30)
+      printf "Dialogue: 0,0:%02d:%02d.%02d,0:%02d:%02d.%02d,c,,0,0,0,,%s\n", t0 / 6000, t0 / 100 % 60, t0 % 100, t1 / 6000, t1 / 100 % 60, t1 % 100, text
+    }
+  }'
+}
+
+sweep_encode() { # sweep.mp4: the 180 frames, 3 s held on the last, a 250 ms dissolve to the first, the counter burned in on top
+  cd "$W/sweep"
+  counter 180 8.875 > count.ass # midway through the dissolve below (offset 6 + 3 - 0.25, duration 0.25)
+  $H ffmpeg -v error -y -framerate 30 -i frames/anim_%04d.ppm -loop 1 -framerate 30 -t 0.3 -i frames/anim_0000.ppm \
+    -filter_complex "[0]$S,tpad=stop_mode=clone:stop_duration=3[a];[1]$S[z];[a][z]xfade=fade:duration=0.25:offset=8.75,subtitles=count.ass:fontsdir=$D/fonts,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709[v]" \
+    -map "[v]" $ENC -maxrate 1.6M -bufsize 3.2M "$W/sweep.mp4" # 9.07 s at 1.6 Mb/s stays under the site's 2 MB per clip
   echo "$W/sweep.mp4"
 }
 
@@ -65,7 +97,7 @@ ENC="-an -c:v libx264 -profile:v high -preset slow -crf 23 -maxrate 2M -bufsize 
 S="scale=1200:800:flags=lanczos,setsar=1,fps=30,format=yuv420p"
 
 encode() { # encode accum|bounces
-  tmp=$(mktemp -d); i=0 # the orbit out and back: 0..45, 44..0
+  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; i=0 # the orbit out and back: 0..45, 44..0
   for f in $(seq 0 $((ORBIT_FRAMES - 1))) $(seq $((ORBIT_FRAMES - 2)) -1 0); do
     ln -s "$W/orbit/$(printf frames/anim_%04d.ppm $f)" "$tmp/$(printf s_%04d.ppm $i)"; i=$((i + 1))
   done
@@ -79,7 +111,7 @@ encode() { # encode accum|bounces
     for d in 2 3 5 9; do IN="$IN -loop 1 -framerate 30 -t 1 -i $W/stills/depth$d.ppm"; done
     CHAIN="[0]$S[a];[1]$S[b];[2]$S[c];[3]$S[d];[4]$S[o];[5]$S[z];[a][b]xfade=fade:duration=0.25:offset=0.75[ab];[ab][c]xfade=fade:duration=0.25:offset=1.5[abc];[abc][d]xfade=fade:duration=0.25:offset=2.25[abcd];[abcd][o]xfade=fade:duration=0.25:offset=3[ao]"
   fi
-  ffmpeg -v error -y $IN -framerate 30 -i "$tmp/s_%04d.ppm" -loop 1 -framerate 30 -t 0.3 -i "$first" \
+  $H ffmpeg -v error -y $IN -framerate 30 -i "$tmp/s_%04d.ppm" -loop 1 -framerate 30 -t 0.3 -i "$first" \
     -filter_complex "$CHAIN;[ao][z]xfade=fade:duration=0.25:offset=$(echo "$start + $orbit - 0.25" | bc -l),format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709[v]" \
     -map "[v]" $ENC "$W/$1.mp4"
   rm -rf "$tmp"; echo "$W/$1.mp4"
