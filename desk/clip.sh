@@ -1,5 +1,5 @@
 #!/bin/sh
-# desk/clip.sh [sweep|accum|bounces|all] [workdir]: the Raytracer hover clip for clarkipeng.github.io, from scratch.
+# desk/clip.sh [preview|sweep|accum|bounces|all] [workdir]: the Raytracer hover clip for clarkipeng.github.io, from scratch.
 #
 # One camera on the backpack between the two mirrors, four stages; every stage keeps what it finished, so rerun to resume:
 #   stills  2400x1600, 256 spp, at 2, 3, 5 and 9 max bounces           (bounces cut only)
@@ -10,6 +10,8 @@
 #           while samples grow smoothly from 2 to 256 per frame, so the image clears as the camera moves; then 3 s held
 #           on the converged last frame, and a 250 ms dissolve back to the first. A counter in the bottom-right corner shows
 #           the samples per pixel and rays the renderer actually shot for each frame (its frames/anim_NNNN.spp).
+#   preview 10 frames of the sweep's look at 400 px and 32 spp in a few minutes; sweep refuses to start until the current
+#           look has one, so hours of rendering never go to a look nobody has seen.
 #
 # sweep.mp4 is the site clip; accum.mp4 and bounces.mp4 are alternates. Output: 1200x800, 30 fps, H.264 High, BT.709, no audio.
 # The sizes read on the site card, which shows a frame about 280 px wide (type near its 13 px captions).
@@ -53,16 +55,32 @@ orbit() {
   done
 }
 
+# The sweep's look, shared by the preview and the full render. Centred on the backpack and close enough that a full circle
+# stays inside the room (its walls are 273 from the centre).
+# 40 bounces: a chrome path in the mirrored room often needs more than 9, and one cut short comes out black (measured
+# at 400 px, 128 spp: 0.7% of pixels black at 9, 0.1% at 24, 0.04% at 40, for about 25% more time than 9).
+sweep_look() { export RT_MAXDEPTH=40 RT_APERTURE=0 RT_LOOKFROM="-173 -40 -173" RT_LOOKAT="0 6 0" RT_VFOV=70 RT_ORBIT="0 360"; }
+# Changes whenever the look can: the scene source, the global and sweep settings. Read from the files, never from memory.
+look_key() { cat "$D"/../*.cpp "$D"/../*.h; grep -E '^(export RT_|sweep_look)' "$D/clip.sh"; }
+
+preview() { # minutes, not hours: 10 frames spread over the orbit at 400 px and 32 spp, tiled into sweep/preview.jpg
+  sweep_look; cd "$W/sweep"; rm -rf preview; mkdir -p preview/frames; ln -sfn "$D/../backpack" preview/backpack
+  (cd preview && $H "$R" 10 1 400 32 10)
+  $H ffmpeg -v error -y -framerate 1 -i preview/frames/anim_%04d.ppm -vf tile=5x2 -frames:v 1 preview.jpg
+  look_key | cksum > preview.key; echo "$W/sweep/preview.jpg"
+}
+
 sweep() { # rendered 30 frames per job; frames on disk are skipped, so rerun to resume
-  cd "$W/sweep"; mkdir -p frames
+  # A full sweep costs hours of the shared PC, so it renders only a look someone has seen at low samples first.
+  if [ "$(cat "$W/sweep/preview.key" 2>/dev/null)" != "$(look_key | cksum)" ]; then
+    echo "desk/clip.sh sweep: no preview of this look yet. Run 'desk/clip.sh preview', check $W/sweep/preview.jpg is the look the PI asked for, then rerun." >&2
+    exit 3
+  fi
+  sweep_look; cd "$W/sweep"; mkdir -p frames
   awk 'BEGIN { for (f = 0; f < 180; f++) printf "%.3f\n", 2 * 128 ^ (f / 179) }' > spp.txt
   for a in 0 30 60 90 120 150; do
     [ -s "$(printf frames/anim_%04d.ppm $((a + 29)))" ] && continue
-    # Centred on the backpack and close enough that a full circle stays inside the room (its walls are 273 from the centre).
-    # 40 bounces: a chrome path in the mirrored room often needs more than 9, and one cut short comes out black (measured
-    # at 400 px, 128 spp: 0.7% of pixels black at 9, 0.1% at 24, 0.04% at 40, for about 25% more time than 9).
-    $H env RT_MAXDEPTH=40 RT_APERTURE=0 RT_LOOKFROM="-173 -40 -173" RT_LOOKAT="0 6 0" RT_VFOV=70 RT_ORBIT="0 360" RT_CHECKPOINTS="$W/sweep/spp.txt" \
-      RT_FRAMES="$a $((a + 29))" "$R" 10 1 1200 256 180
+    $H env RT_CHECKPOINTS="$W/sweep/spp.txt" RT_FRAMES="$a $((a + 29))" "$R" 10 1 1200 256 180
   done
   sweep_encode
 }
@@ -120,9 +138,10 @@ encode() { # encode accum|bounces
 }
 
 case $mode in
+  preview) (preview) ;;
   sweep)   (sweep) ;;
   accum)   (accum); (orbit); encode accum ;;
   bounces) (stills); (orbit); encode bounces ;;
   all)     (sweep); (accum); (stills); (orbit); encode accum; encode bounces ;;
-  *) echo "usage: desk/clip.sh [sweep|accum|bounces|all] [workdir]" >&2; exit 2 ;;
+  *) echo "usage: desk/clip.sh [preview|sweep|accum|bounces|all] [workdir]" >&2; exit 2 ;;
 esac
