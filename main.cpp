@@ -38,9 +38,10 @@ double anim_t = -1; // animation time in [0, 1]; negative when not animating
 void test(hittable_list &world, std::shared_ptr<hittable_list> &lights){
     // While animating, the ceiling light slides across the room so reflections and shadows sweep.
     double dx = anim_t >= 0 ? (anim_t - 0.5) * 240 : 0;
-    // RT_MATTE=0.73 makes the backpack matte grey of that albedo: chrome in a mirrored box reads as broken shards in a moving shot.
-    const char *matte = getenv("RT_MATTE");
-    shared_ptr<material> skin = matte ? shared_ptr<material>(make_shared<lambertian>(vec3(atof(matte))))
+    // RT_GLOSS=r0 coats a grey backpack with a clear coat of head-on reflectance r0 (0 is matte); unset, it is chrome,
+    // which in a mirrored box breaks into shards in a moving shot.
+    const char *gloss = getenv("RT_GLOSS");
+    shared_ptr<material> skin = gloss ? shared_ptr<material>(make_shared<glossy>(vec3(0.73), atof(gloss)))
                                       : shared_ptr<material>(make_shared<metal>(vec3(0.8, 0.85, 0.88), 0.0));
     model m("backpack/backpack.obj", 60.0, skin);
     world = m.getHittableList();

@@ -75,6 +75,35 @@ class metal : public material{
         vec3 albedo;
         double fuzz;
 };
+// A diffuse base under a clear coat (painted metal, glazed plastic): each hit mirrors with Schlick's Fresnel probability
+// for head-on reflectance r0, rising to a full mirror at grazing angles, and is otherwise lambertian.
+// Picking one lobe with its own probability needs no reweighting, so the estimate stays unbiased.
+class glossy : public material {
+    public:
+        glossy(const vec3& c, double r0) : base(c), r0(r0) {}
+
+        virtual bool scatter(
+            const ray& r_in, const hit_record& rec, scatter_record& srec
+        ) const override {
+            vec3 d = unit_vector(r_in.direction());
+            double c = fmin(fabs(dot(d, rec.normal)), 1.0);
+            if (random_double() < r0 + (1 - r0) * pow(1 - c, 5)) {
+                srec.is_specular = 1;
+                srec.specular_ray = ray(rec.p, reflect(d, rec.normal), r_in.time());
+                srec.attenuation = vec3(1.0);
+                srec.pdf_ptr = nullptr;
+                return 1;
+            }
+            return base.scatter(r_in, rec, srec);
+        }
+        virtual double scattering_pdf(
+            const ray& r_in, const hit_record& rec, const ray& scattered
+        ) const override { return base.scattering_pdf(r_in, rec, scattered); }
+
+    public:
+        lambertian base;
+        double r0;
+};
 class dielectric :public material{
     public:
         dielectric(double n1) : n(n1){}
