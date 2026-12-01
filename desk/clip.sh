@@ -6,10 +6,10 @@
 #   accum   1200x800 converging from 1 to 256 spp, one frame per line of checkpoints.txt
 #   orbit   46 frames swinging the camera 0 -> -45 degrees, 2400x1600 at 64 spp, rendered 4 frames per job
 #   encode  accum (or the bounce stills) -> the orbit out and back -> 250 ms dissolve to the first frame (seamless loop)
-#   sweep   180 frames, 1200x800: one full 360-degree orbit of the backpack while samples grow smoothly from 2 to 256 per
-#           frame, so the image clears as the camera moves; then 3 s held on the converged last frame, and a 250 ms dissolve
-#           back to the first. A counter in the bottom-right corner shows the samples per pixel and rays the renderer
-#           actually shot for each frame (its frames/anim_NNNN.spp).
+#   sweep   180 frames, 1200x800: one full 360-degree orbit of a matte backpack, no depth of field,
+#           while samples grow smoothly from 2 to 256 per frame, so the image clears as the camera moves; then 3 s held
+#           on the converged last frame, and a 250 ms dissolve back to the first. A counter in the bottom-right corner shows
+#           the samples per pixel and rays the renderer actually shot for each frame (its frames/anim_NNNN.spp).
 #
 # sweep.mp4 is the site clip; accum.mp4 and bounces.mp4 are alternates. Output: 1200x800, 30 fps, H.264 High, BT.709, no audio.
 # The sizes read on the site card, which shows a frame about 280 px wide (type near its 13 px captions).
@@ -59,7 +59,7 @@ sweep() { # rendered 30 frames per job; frames on disk are skipped, so rerun to 
   for a in 0 30 60 90 120 150; do
     [ -s "$(printf frames/anim_%04d.ppm $((a + 29)))" ] && continue
     # Centred on the backpack and close enough that a full circle stays inside the room (its walls are 273 from the centre).
-    $H env RT_MAXDEPTH=9 RT_LOOKFROM="-173 -40 -173" RT_LOOKAT="0 6 0" RT_VFOV=70 RT_ORBIT="0 360" RT_CHECKPOINTS="$W/sweep/spp.txt" \
+    $H env RT_MAXDEPTH=9 RT_MATTE=0.73 RT_APERTURE=0 RT_LOOKFROM="-173 -40 -173" RT_LOOKAT="0 6 0" RT_VFOV=70 RT_ORBIT="0 360" RT_CHECKPOINTS="$W/sweep/spp.txt" \
       RT_FRAMES="$a $((a + 29))" "$R" 10 1 1200 256 180
   done
   sweep_encode
