@@ -11,12 +11,13 @@
 #include <string.h>
 
 struct mesh{
-    mesh(std::vector<vec3> &vert, std::vector<int> &ind) {
+    mesh(std::vector<vec3> &vert, std::vector<vec3> &norm, std::vector<int> &ind) {
         vertices =vert;
+        normals = norm;
         indices = ind;
     }
     
-    std::vector<vec3> vertices;
+    std::vector<vec3> vertices, normals;
     std::vector<int> indices;
 };
 //basic model loading without materials or textures;
@@ -26,7 +27,7 @@ public:
         : scale(scale_), mtr(mat)
     {
         Assimp::Importer import;
-        const aiScene *scene = import.ReadFile(path, aiProcess_Triangulate);
+        const aiScene *scene = import.ReadFile(path, aiProcess_Triangulate | aiProcess_GenSmoothNormals); // the file's vertex normals, or smooth ones where it has none
         if(!scene || scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE || !scene->mRootNode)
             {
                 std::cerr << "ERROR::ASSIMP::" << import.GetErrorString() << std::endl;
@@ -40,15 +41,15 @@ public:
         // The model is turned 80 degrees about y; baking that into the vertices once spares
         // a ray transform at every triangle test (same geometry as wrapping each in rotate_).
         double a = radians(80), c = cos(a), s = sin(a);
-        auto turn = [&](vec3 p) { p = scale * p; return vec3(c*p.x() + s*p.z(), p.y(), -s*p.x() + c*p.z()); };
+        auto spin = [&](vec3 p) { return vec3(c*p.x() + s*p.z(), p.y(), -s*p.x() + c*p.z()); };
+        auto turn = [&](vec3 p) { return spin(scale * p); };
         hittable_list triangles;
         for(auto m: meshes){
             for(int i = 0; i<m.indices.size(); i+=3){
-                triangles.add(std::make_shared<triangle>(
-                    turn(m.vertices[m.indices[i+0]]),
-                    turn(m.vertices[m.indices[i+1]]),
-                    turn(m.vertices[m.indices[i+2]]),
-                    mtr));
+                int x = m.indices[i], y = m.indices[i+1], z = m.indices[i+2];
+                auto tri = std::make_shared<triangle>(turn(m.vertices[x]), turn(m.vertices[y]), turn(m.vertices[z]), mtr);
+                tri->setnormals(spin(m.normals[x]), spin(m.normals[y]), spin(m.normals[z]));
+                triangles.add(tri);
             }
         }
         return triangles;
@@ -70,7 +71,7 @@ private:
     }
     void processMesh(aiMesh *aimesh, const aiScene *scene){
         
-        std::vector<vec3> vertices;
+        std::vector<vec3> vertices, normals;
         std::vector<int> indices;
         
         for(int i=0;i<aimesh->mNumVertices;i++){
@@ -80,6 +81,7 @@ private:
                      -(double)aimesh->mVertices[i].z);
             
             vertices.push_back(pos);
+            normals.push_back(unit_vector(vec3(aimesh->mNormals[i].x, aimesh->mNormals[i].y, -aimesh->mNormals[i].z)));
         }
         for(int i = 0; i < aimesh->mNumFaces; i++)
         {
@@ -87,7 +89,7 @@ private:
             for(int j = 0; j < face.mNumIndices; j++)
                 indices.push_back(face.mIndices[j]);
         }
-        meshes.push_back(mesh(vertices, indices));
+        meshes.push_back(mesh(vertices, normals, indices));
     }
 };
 

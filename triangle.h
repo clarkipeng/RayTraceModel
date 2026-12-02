@@ -10,6 +10,13 @@ class triangle : public hittable{
             //assume counterclockwise;
             area = cross(b-a, c-a).length();
             normal = unit_vector(cross(b-a, c-a));
+            na = nb = nc = normal;
+        }
+        // Smooth shading: the normal at a hit blends these three, so a mirror shows a curved surface rather than one shard per facet.
+        void setnormals(vec3 _na, vec3 _nb, vec3 _nc) {
+            na = _na;
+            nb = _nb;
+            nc = _nc;
         }
         void setuv(vec3 _uv1, vec3 _uv2, vec3 _uv3) {
             auv=_uv1;
@@ -38,7 +45,10 @@ class triangle : public hittable{
             
             if(!ray_t.contains(t))return 0;
             
-            rec.set_face_normal(r, normal);
+            rec.set_face_normal(r, normal); // the true face decides which side the ray came from
+            vec3 n = unit_vector((1-u-v)*na + u*nb + v*nc);
+            if(dot(n, normal) < 0) n = -n; // vertex normals may wind the other way from a, b, c
+            rec.normal = rec.front_face ? n : -n;
             rec.t = t;
             rec.p = r.at(t);
             rec.mat_ptr = mp.get();
@@ -75,7 +85,7 @@ class triangle : public hittable{
         vec3 auv = vec3(0,0,-1),buv = vec3(0,1,-1),cuv = vec3(1,0,-1);
         // double sa,sb,sc; //side opposide to pts.
         double area;
-        vec3 normal;
+        vec3 normal, na, nb, nc;
         std::shared_ptr<material> mp;
     private:
         void triangle_uv(const vec3& p, double& u, double& v) const {

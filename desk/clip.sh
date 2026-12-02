@@ -59,7 +59,9 @@ sweep() { # rendered 30 frames per job; frames on disk are skipped, so rerun to 
   for a in 0 30 60 90 120 150; do
     [ -s "$(printf frames/anim_%04d.ppm $((a + 29)))" ] && continue
     # Centred on the backpack and close enough that a full circle stays inside the room (its walls are 273 from the centre).
-    $H env RT_MAXDEPTH=9 RT_APERTURE=0 RT_LOOKFROM="-173 -40 -173" RT_LOOKAT="0 6 0" RT_VFOV=70 RT_ORBIT="0 360" RT_CHECKPOINTS="$W/sweep/spp.txt" \
+    # 40 bounces: a chrome path in the mirrored room often needs more than 9, and one cut short comes out black (measured
+    # at 400 px, 128 spp: 0.7% of pixels black at 9, 0.1% at 24, 0.04% at 40, for about 25% more time than 9).
+    $H env RT_MAXDEPTH=40 RT_APERTURE=0 RT_LOOKFROM="-173 -40 -173" RT_LOOKAT="0 6 0" RT_VFOV=70 RT_ORBIT="0 360" RT_CHECKPOINTS="$W/sweep/spp.txt" \
       RT_FRAMES="$a $((a + 29))" "$R" 10 1 1200 256 180
   done
   sweep_encode
