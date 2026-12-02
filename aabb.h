@@ -8,7 +8,7 @@ class aabb{
         aabb() {} // The default AABB is empty, since intervals are empty by default.
 
         aabb(const interval& ix, const interval& iy, const interval& iz)
-        : x(ix), y(iy), z(iz) { }
+        : x(ix), y(iy), z(iz) { pad(); }
 
         aabb(const vec3& a, const vec3& b) {
             // Treat the two points a and b as extrema for the bounding box, so we don't require a
@@ -16,6 +16,7 @@ class aabb{
             x = interval(fmin(a[0],b[0]), fmax(a[0],b[0]));
             y = interval(fmin(a[1],b[1]), fmax(a[1],b[1]));
             z = interval(fmin(a[2],b[2]), fmax(a[2],b[2]));
+            pad();
         }
 
         aabb(const aabb& box0, const aabb& box1) {
@@ -43,6 +44,14 @@ class aabb{
         }
     public:
         interval x, y, z;
+    private:
+        // A flat box (a rect, or coplanar triangles sharing a BVH node) has no inside for hit() to find, so every
+        // box is at least this thick on each axis.
+        void pad() {
+            const double delta = 0.0001;
+            for (interval* i : {&x, &y, &z})
+                if (i->max - i->min < delta) *i = interval(i->min - delta / 2, i->max + delta / 2);
+        }
 };
 
 aabb operator+(const aabb& bbox, const vec3& offset) {

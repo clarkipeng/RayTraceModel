@@ -33,7 +33,7 @@ class xy_rect: public hittable{
             return 1;
         }
         aabb bounding_box() const override {
-            return aabb(vec3(x0,y0, z-0.0001), vec3(x1, y1, z+0.0001));
+            return aabb(vec3(x0,y0, z), vec3(x1, y1, z));
         }
         virtual double pdf_value(const vec3& origin, const vec3& v) const override {
             hit_record rec;
@@ -84,7 +84,7 @@ class xz_rect: public hittable{
             return 1;
         }
         aabb bounding_box() const override {
-            return aabb(vec3(x0,y-0.0001,z0), vec3(x1, y+0.0001, z1));
+            return aabb(vec3(x0,y,z0), vec3(x1, y, z1));
         }
         virtual double pdf_value(const vec3& origin, const vec3& v) const override {
             hit_record rec;
@@ -136,7 +136,7 @@ class yz_rect: public hittable{
             return 1;
         }
         aabb bounding_box() const override {
-            return aabb(vec3(x-0.0001, y0, z0), vec3(x+0.0001, y1, z1));
+            return aabb(vec3(x, y0, z0), vec3(x, y1, z1));
         }
         virtual double pdf_value(const vec3& origin, const vec3& v) const override {
             hit_record rec;

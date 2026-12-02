@@ -64,6 +64,10 @@ class metal : public material{
             const ray& r_in, const hit_record& rec, scatter_record& srec
         ) const override {
             vec3 reflected = reflect(unit_vector(r_in.direction()), rec.normal);
+            // A smooth-shading normal can send the reflection into the surface it left, which then hits the mesh's
+            // inside and comes back dark; mirror it across the true face so it always leaves on the ray's side.
+            double below = dot(reflected, rec.face_normal);
+            if (below < 0) reflected = reflected - 2 * below * rec.face_normal;
             srec.is_specular =1;
             srec.specular_ray = ray(rec.p, reflected + fuzz*random_in_unit_sphere(), r_in.time());
             srec.attenuation = albedo;

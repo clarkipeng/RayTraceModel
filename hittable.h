@@ -8,14 +8,15 @@ class material;
 
 struct hit_record {
     vec3 p;
-    vec3 normal;
+    vec3 normal;      // shading normal, facing the incoming ray
+    vec3 face_normal; // the true surface's normal on the same side; differs from normal under smooth shading
     double t;
     double u, v; //texcoord
     bool front_face;
     material* mat_ptr; // raw pointer: copying a shared_ptr on every hit test costs an atomic refcount update
     inline void set_face_normal(const ray& r, const vec3& outward_normal) {
         front_face = dot(r.direction(), outward_normal) < 0;
-        normal = front_face ? outward_normal :-outward_normal;
+        normal = face_normal = front_face ? outward_normal :-outward_normal;
     }
 
 };
