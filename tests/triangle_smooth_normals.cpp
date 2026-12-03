@@ -1,5 +1,4 @@
-// test_triangle.cpp: a triangle with vertex normals shades with their blend, so a curved mesh reads smooth in a mirror.
-// Build and run: g++ -std=c++17 -I external test_triangle.cpp -o /tmp/test_triangle && /tmp/test_triangle
+// A triangle with vertex normals shades with their blend, so a curved mesh reads smooth in a mirror.
 #include <cstdio>
 #include "triangle.h"
 

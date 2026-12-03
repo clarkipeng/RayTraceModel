@@ -27,7 +27,8 @@ H=; [ -x "$HOME/.agentworld/bin/heavy" ] && H=$HOME/.agentworld/bin/heavy
 # Rebuild when any source is newer than the binary, so an old ./raytrace never silently ignores a newer RT_* option.
 if [ ! -x "$R" ] || [ -n "$(find "$D/.." -maxdepth 1 \( -name '*.cpp' -o -name '*.h' -o -name build.sh \) -newer "$R")" ]; then $H "$D/../build.sh"; fi
 export HEAVY_WAIT=${HEAVY_WAIT:-36000}
-export RT_THREADS=${RT_THREADS:-8} RT_ASPECT=1.5 RT_LOOKFROM="-200 -40 -190" RT_LOOKAT="0 6 25" RT_VFOV=60 RT_APERTURE=16 RT_CLAMP=10
+renice -n 10 $$ >/dev/null # TASTE.md: renders run at nice 10 and 12 threads, so the shared PC stays usable
+export RT_THREADS=12 RT_ASPECT=1.5 RT_LOOKFROM="-200 -40 -190" RT_LOOKAT="0 6 25" RT_VFOV=60 RT_APERTURE=16 RT_CLAMP=10
 ORBIT_FRAMES=46
 
 stills() {
