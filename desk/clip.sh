@@ -10,8 +10,9 @@
 #           while samples grow smoothly from 2 to 256 per frame, so the image clears as the camera moves; then 3 s held
 #           on the converged last frame, and a 250 ms dissolve back to the first. A counter in the bottom-right corner shows
 #           the samples per pixel and rays the renderer actually shot for each frame (its frames/anim_NNNN.spp).
-#   preview 10 frames of the sweep's look at 400 px and 32 spp in a few minutes; sweep refuses to start until the current
-#           look has one, so hours of rendering never go to a look nobody has seen.
+#   preview the sweep itself, small: the same 180-frame orbit, counter and hold, at 400 px wide and 2 to 32 spp, into
+#           preview.mp4 in well under an hour; sweep refuses to start until the current look has one, so hours of
+#           rendering never go to a look nobody has seen.
 #
 # sweep.mp4 is the site clip; accum.mp4 and bounces.mp4 are alternates. Output: 1200x800, 30 fps, H.264 High, BT.709, no audio.
 # The sizes read on the site card, which shows a frame about 280 px wide (type near its 13 px captions).
@@ -63,26 +64,30 @@ sweep_look() { export RT_MAXDEPTH=40 RT_APERTURE=0 RT_LOOKFROM="-173 -40 -173" R
 # Changes whenever the look can: the scene source, the global and sweep settings. Read from the files, never from memory.
 look_key() { cat "$D"/../*.cpp "$D"/../*.h; grep -E '^(export RT_|sweep_look)' "$D/clip.sh"; }
 
-preview() { # minutes, not hours: 10 frames spread over the orbit at 400 px and 32 spp, tiled into sweep/preview.jpg
-  sweep_look; cd "$W/sweep"; rm -rf preview; mkdir -p preview/frames; ln -sfn "$D/../backpack" preview/backpack
-  (cd preview && $H "$R" 10 1 400 32 10)
-  $H ffmpeg -v error -y -framerate 1 -i preview/frames/anim_%04d.ppm -vf tile=5x2 -frames:v 1 preview.jpg
-  look_key | cksum > preview.key; echo "$W/sweep/preview.jpg"
-}
-
-sweep() { # rendered 30 frames per job; frames on disk are skipped, so rerun to resume
-  # A full sweep costs hours of the shared PC, so it renders only a look someone has seen at low samples first.
-  if [ "$(cat "$W/sweep/preview.key" 2>/dev/null)" != "$(look_key | cksum)" ]; then
-    echo "desk/clip.sh sweep: no preview of this look yet. Run 'desk/clip.sh preview', check $W/sweep/preview.jpg is the look the PI asked for, then rerun." >&2
-    exit 3
-  fi
-  sweep_look; cd "$W/sweep"; mkdir -p frames
-  awk 'BEGIN { for (f = 0; f < 180; f++) printf "%.3f\n", 2 * 128 ^ (f / 179) }' > spp.txt
+orbit_clip() { # orbit_clip dir width max_spp out.mp4: the sweep's 180 frames into dir, 30 per job (frames on disk are
+  # skipped, so rerun to resume), samples growing smoothly from 2 to max_spp, then encoded with the counter and hold.
+  # Frames from another look (or size, or sample count) are deleted first, so a resume never mixes two looks in one clip.
+  key=$( (look_key; echo "$2 $3") | cksum); [ "$(cat "$1/look.key" 2>/dev/null)" = "$key" ] || rm -rf "$1/frames"
+  sweep_look; mkdir -p "$1/frames"; echo "$key" > "$1/look.key"; ln -sfn "$D/../backpack" "$1/backpack"; cd "$1"
+  awk -v m=$3 'BEGIN { for (f = 0; f < 180; f++) printf "%.3f\n", 2 * (m / 2) ^ (f / 179) }' > spp.txt
   for a in 0 30 60 90 120 150; do
     [ -s "$(printf frames/anim_%04d.ppm $((a + 29)))" ] && continue
-    $H env RT_CHECKPOINTS="$W/sweep/spp.txt" RT_FRAMES="$a $((a + 29))" "$R" 10 1 1200 256 180
+    $H env RT_CHECKPOINTS="$1/spp.txt" RT_FRAMES="$a $((a + 29))" "$R" 10 1 $2 $3 180
   done
-  sweep_encode
+  sweep_encode "$4"
+}
+
+preview() { # the sweep at 400 px and 32 spp, so the look, counter and hold are seen before hours go into them
+  rm -rf "$W/sweep/preview"; (orbit_clip "$W/sweep/preview" 400 32 "$W/preview.mp4")
+  look_key | cksum > "$W/sweep/preview.key"
+}
+
+sweep() { # A full sweep costs hours of the shared PC, so it renders only a look someone has seen at low samples first.
+  if [ "$(cat "$W/sweep/preview.key" 2>/dev/null)" != "$(look_key | cksum)" ]; then
+    echo "desk/clip.sh sweep: no preview of this look yet. Run 'desk/clip.sh preview', check $W/preview.mp4 is the look the PI asked for, then rerun." >&2
+    exit 3
+  fi
+  orbit_clip "$W/sweep" 1200 256 "$W/sweep.mp4"
 }
 
 counter() { # counter n s: ASS subtitles giving each of the n frames the count from its .spp ("<mean spp> <camera rays>"),
@@ -104,13 +109,13 @@ counter() { # counter n s: ASS subtitles giving each of the n frames the count f
   }'
 }
 
-sweep_encode() { # sweep.mp4: the 180 frames, 3 s held on the last, a 250 ms dissolve to the first, the counter burned in on top
-  cd "$W/sweep"
+sweep_encode() { # sweep_encode out.mp4, in an orbit_clip dir: the 180 frames, 3 s held on the last, a 250 ms dissolve to
+  # the first, the counter burned in on top
   counter 180 8.875 > count.ass # midway through the dissolve below (offset 6 + 3 - 0.25, duration 0.25)
   $H ffmpeg -v error -y -framerate 30 -i frames/anim_%04d.ppm -loop 1 -framerate 30 -t 0.3 -i frames/anim_0000.ppm \
     -filter_complex "[0]$S,tpad=stop_mode=clone:stop_duration=3[a];[1]$S[z];[a][z]xfade=fade:duration=0.25:offset=8.75,subtitles=count.ass:fontsdir=$D/fonts,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709[v]" \
-    -map "[v]" $ENC -maxrate 1.6M -bufsize 3.2M "$W/sweep.mp4" # 9.07 s at 1.6 Mb/s stays under the site's 2 MB per clip
-  echo "$W/sweep.mp4"
+    -map "[v]" $ENC -maxrate 1.6M -bufsize 3.2M "$1" # 9.07 s at 1.6 Mb/s stays under the site's 2 MB per clip
+  echo "$1"
 }
 
 ENC="-an -c:v libx264 -profile:v high -preset slow -crf 23 -maxrate 2M -bufsize 4M -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -movflags +faststart"
