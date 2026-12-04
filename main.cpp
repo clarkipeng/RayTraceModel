@@ -20,6 +20,8 @@
 #include "triangle.h"
 #include <chrono>
 #include <ctime>
+#include <fcntl.h>
+#include <unistd.h>
 
 
 
@@ -355,16 +357,22 @@ double passFrac = 0; // chance of one extra sample per pixel, so a fractional sp
 // Camera rays actually shot into the current image. Each saved frame gets frames/<name>.spp beside it:
 // "<mean samples per pixel> <camera rays>", so a clip's on-frame counter shows the real count, not a target.
 std::atomic<long long> camRays{0};
-void write_count(const char *ppm) {
-    std::string n(ppm); n = n.substr(0, n.rfind('.')) + ".spp";
-    std::ofstream(n) << std::fixed << std::setprecision(3) << (double)camRays / ((double)nx * ny) << ' ' << camRays << '\n';
+// Puts data under path only once it is on disk. A WSL crash after a bare rename left 0-byte frames that a resume
+// took for finished ones (anim_0037, 0038 and 0054 of the desk sweep), so the data is synced before the rename.
+void write_durably(const std::string &path, const std::string &data) {
+    std::string part = path + ".part";
+    int fd = open(part.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0 || write(fd, data.data(), data.size()) != (ssize_t)data.size() || fsync(fd) != 0 || close(fd) != 0
+        || std::rename(part.c_str(), path.c_str()) != 0) { perror(path.c_str()); exit(1); }
 }
-// Saves a frame and its count. The frame lands under its name only when complete, so a resume never sees half a frame.
+// Saves a frame and its count, the count first, since a resume skips any frame whose image exists.
 void save_frame(const char *name, unsigned char *img) {
-    std::string part = std::string(name) + ".part";
-    { std::ofstream out(part); write_image_to(out, img, nx, ny); }
-    write_count(name);
-    std::rename(part.c_str(), name);
+    std::string n(name);
+    std::ostringstream count, ppm;
+    count << std::fixed << std::setprecision(3) << (double)camRays / ((double)nx * ny) << ' ' << camRays << '\n';
+    write_durably(n.substr(0, n.rfind('.')) + ".spp", count.str());
+    write_image_to(ppm, img, nx, ny);
+    write_durably(n, ppm.str());
 }
 
 int main(int argc, char **argv) {

@@ -73,7 +73,6 @@ orbit_clip() { # orbit_clip dir width max_spp out.mp4: the sweep's 180 frames in
   sweep_look; mkdir -p "$1/frames"; echo "$key" > "$1/look.key"; ln -sfn "$D/../backpack" "$1/backpack"; cd "$1"
   awk -v m=$3 'BEGIN { for (f = 0; f < 180; f++) printf "%.3f\n", 2 * (m / 2) ^ sqrt(f / 179) }' > spp.txt
   for a in 0 30 60 90 120 150; do
-    [ -s "$(printf frames/anim_%04d.ppm $((a + 29)))" ] && continue
     $H env RT_CHECKPOINTS="$1/spp.txt" RT_FRAMES="$a $((a + 29))" "$R" 10 1 $2 $3 180
   done
   sweep_encode "$4"
