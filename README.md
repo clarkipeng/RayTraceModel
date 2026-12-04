@@ -14,7 +14,7 @@ After using probability distribution functions(pdfs) to optimize light calculati
 ## Building and the converging video
 `./setup-deps.sh` downloads Assimp, CMake and a static ffmpeg into `.deps/` (nothing is installed system-wide); `./build.sh` builds `./raytrace`.
 
-`mkdir -p frames; ./raytrace 10 150 512 1024` renders the backpack room (facing mirrors on the blue and grey walls) one sample per pixel at a time and saves the running average at log-spaced sample counts; `./make-mp4.sh frames out.mp4 20 frame` plays them, so you watch the rays accumulate and the image clear up.
+`mkdir -p frames; ./raytrace 10 150 512 1024` renders the chrome backpack in the coloured room one sample per pixel at a time and saves the running average at log-spaced sample counts; `./make-mp4.sh frames out.mp4 20 frame` plays them, so you watch the rays accumulate and the image clear up.
 
 ## The site clip
 `desk/clip.sh` renders the hover clip on [clarkipeng.github.io](https://clarkipeng.github.io) from nothing: `desk/clip.sh preview` then `desk/clip.sh sweep` for the one on the site (the preview is the same clip at 400 px and up to 32 samples per pixel, and the sweep will not start on a look without one; the camera circles the chrome backpack once while each frame gets more samples than the last, then holds the clean last frame), `desk/clip.sh accum` (the image converges, then the camera swings) and `desk/clip.sh bounces` (2, 3, 5, then 9 light bounces) for the alternates, or `desk/clip.sh all`.

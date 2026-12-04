@@ -1,13 +1,14 @@
 #!/bin/sh
 # desk/clip.sh [preview|sweep|accum|bounces|all] [workdir]: the Raytracer hover clip for clarkipeng.github.io, from scratch.
 #
-# One camera on the backpack between the two mirrors, four stages; every stage keeps what it finished, so rerun to resume:
+# One camera on the chrome backpack in the coloured room, four stages; every stage keeps what it finished, so rerun to resume:
 #   stills  2400x1600, 256 spp, at 2, 3, 5 and 9 max bounces           (bounces cut only)
 #   accum   1200x800 converging from 1 to 256 spp, one frame per line of checkpoints.txt
 #   orbit   46 frames swinging the camera 0 -> -45 degrees, 2400x1600 at 64 spp, rendered 4 frames per job
 #   encode  accum (or the bounce stills) -> the orbit out and back -> 250 ms dissolve to the first frame (seamless loop)
 #   sweep   180 frames, 1200x800: one full 360-degree orbit of the chrome backpack, no depth of field,
-#           while samples grow smoothly from 2 to 256 per frame, so the image clears as the camera moves; then 3 s held
+#           while samples grow from 2 to 256 per frame, fast through the noisy start (2^(7 sqrt t): 62 spp by mid-orbit,
+#           2 s of 6 under 32), so the image clears as the camera moves; then 3 s held
 #           on the converged last frame, and a 250 ms dissolve back to the first. A counter in the bottom-right corner shows
 #           the samples per pixel and rays the renderer actually shot for each frame (its frames/anim_NNNN.spp).
 #   preview the sweep itself, small: the same 180-frame orbit, counter and hold, at 400 px wide and 2 to 32 spp, into
@@ -59,18 +60,18 @@ orbit() {
 
 # The sweep's look, shared by the preview and the full render. Centred on the backpack and close enough that a full circle
 # stays inside the room (its walls are 273 from the centre).
-# 40 bounces: a chrome path in the mirrored room often needs more than 9, and one cut short comes out black (measured
+# 40 bounces: a path bouncing around the chrome backpack often needs more than 9, and one cut short comes out black (measured
 # at 400 px, 128 spp: 0.7% of pixels black at 9, 0.1% at 24, 0.04% at 40, for about 25% more time than 9).
 sweep_look() { export RT_MAXDEPTH=40 RT_APERTURE=0 RT_LOOKFROM="-173 -40 -173" RT_LOOKAT="0 6 0" RT_VFOV=70 RT_ORBIT="0 360"; }
 # Changes whenever the look can: the scene source, the global and sweep settings. Read from the files, never from memory.
 look_key() { cat "$D"/../*.cpp "$D"/../*.h; grep -E '^(export RT_|sweep_look)' "$D/clip.sh"; }
 
 orbit_clip() { # orbit_clip dir width max_spp out.mp4: the sweep's 180 frames into dir, 30 per job (frames on disk are
-  # skipped, so rerun to resume), samples growing smoothly from 2 to max_spp, then encoded with the counter and hold.
+  # skipped, so rerun to resume), samples growing from 2 to max_spp (fast at first), then encoded with the counter and hold.
   # Frames from another look (or size, or sample count) are deleted first, so a resume never mixes two looks in one clip.
   key=$( (look_key; echo "$2 $3") | cksum); [ "$(cat "$1/look.key" 2>/dev/null)" = "$key" ] || rm -rf "$1/frames"
   sweep_look; mkdir -p "$1/frames"; echo "$key" > "$1/look.key"; ln -sfn "$D/../backpack" "$1/backpack"; cd "$1"
-  awk -v m=$3 'BEGIN { for (f = 0; f < 180; f++) printf "%.3f\n", 2 * (m / 2) ^ (f / 179) }' > spp.txt
+  awk -v m=$3 'BEGIN { for (f = 0; f < 180; f++) printf "%.3f\n", 2 * (m / 2) ^ sqrt(f / 179) }' > spp.txt
   for a in 0 30 60 90 120 150; do
     [ -s "$(printf frames/anim_%04d.ppm $((a + 29)))" ] && continue
     $H env RT_CHECKPOINTS="$1/spp.txt" RT_FRAMES="$a $((a + 29))" "$R" 10 1 $2 $3 180
